@@ -147,5 +147,11 @@ async def main() -> None:
             msg += ' Stopped early: maximum charge for this run reached.'
         if only_new and prev is None:
             msg += ' First monitor run: all creators saved as baseline; next runs output only new ones.'
+        if total == 0 and not only_new:
+            # Never finish with an empty dataset: one free explanatory row (no charge event).
+            await Actor.push_data({'rowType': 'status', 'status': 'no_creators_found', 'charged': False, 'inputs': summary,
+                                   'note': 'No ShopMy or LTK creators found for these brands. Use the brand name as shoppers '
+                                           'search it (e.g. "Rare Beauty"), or try another platform.'})
+            msg += ' No creators matched: see the status row.'
         Actor.log.info(msg)
         await Actor.set_status_message(msg, is_terminal=True)
