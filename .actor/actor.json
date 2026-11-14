@@ -1,0 +1,16 @@
+{
+  "actorSpecification": 1,
+  "name": "creator-commerce-competitor-finder",
+  "title": "Creator Commerce Competitor Finder — LTK & ShopMy",
+  "description": "Find the creators who promote a brand (yours or a competitor's) on LTK and ShopMy. Enter brand names or domains, get one row per creator with profile link, products linked, clicks, last post date, bio, Instagram and other public links. Schedule with 'only new' to catch new affiliates.",
+  "version": "0.1",
+  "buildTag": "latest",
+  "input": "./input_schema.json",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  },
+  "output": "./output_schema.json",
+  "dockerfile": "../Dockerfile",
+  "readme": "../README.md",
+  "defaultMemoryMbytes": 256
+}

@@ -1,0 +1,88 @@
+{
+  "title": "Creator Commerce Competitor Finder input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "brands": {
+      "title": "Brands",
+      "type": "array",
+      "description": "One per line. A brand name as shoppers know it (Rhode, Summer Fridays) or the brand's website (glossier.com). Competitors or your own brand.",
+      "editor": "stringList",
+      "prefill": [
+        "Glossier"
+      ]
+    },
+    "platforms": {
+      "title": "Platforms",
+      "type": "array",
+      "description": "Where to look for creators promoting the brand.",
+      "editor": "select",
+      "items": {
+        "type": "string",
+        "enum": [
+          "shopmy",
+          "ltk"
+        ],
+        "enumTitles": [
+          "ShopMy",
+          "LTK (LIKEtoKNOW.it)"
+        ]
+      },
+      "default": [
+        "shopmy",
+        "ltk"
+      ],
+      "prefill": [
+        "shopmy",
+        "ltk"
+      ]
+    },
+    "maxCreatorsPerBrand": {
+      "title": "Max creators per brand and platform",
+      "type": "integer",
+      "description": "Top creators first (ShopMy: by monthly clicks on the brand's products; LTK: by number of brand products linked). Keeps cost predictable. 0 = no limit.",
+      "minimum": 0,
+      "default": 50,
+      "prefill": 3
+    },
+    "maxProductsPerCreator": {
+      "title": "Max product links per creator",
+      "type": "integer",
+      "description": "Brand products listed in each creator row (title, link, price, image). Each returned link is a 'product-link' event. 0 = counts only, no links.",
+      "minimum": 0,
+      "maximum": 50,
+      "default": 5,
+      "prefill": 1
+    },
+    "includeProfileDetails": {
+      "title": "Include profile details",
+      "type": "boolean",
+      "description": "Adds name, bio, Instagram/TikTok/YouTube/website links, emails written in the public bio and (LTK) the date of the latest brand post. One light extra request per creator (LTK: batched).",
+      "default": true,
+      "sectionCaption": "Details"
+    },
+    "includeLtkFollowers": {
+      "title": "LTK follower count",
+      "type": "boolean",
+      "description": "Reads the LTK follower count from each creator's public LTK page. Slower (one page per creator) but no extra charge.",
+      "default": false
+    },
+    "onlyNew": {
+      "title": "Only new creators since last run",
+      "type": "boolean",
+      "description": "Outputs (and charges for) only creators not seen in earlier runs with the same Monitor key. The first run saves a baseline.",
+      "default": false,
+      "sectionCaption": "Monitoring"
+    },
+    "monitorKey": {
+      "title": "Monitor key",
+      "type": "string",
+      "description": "Name for this watch list, e.g. skincare-competitors. Runs with the same key share the 'seen' list.",
+      "editor": "textfield",
+      "default": "default"
+    }
+  },
+  "required": [
+    "brands"
+  ]
+}

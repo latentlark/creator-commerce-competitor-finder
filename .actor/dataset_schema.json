@@ -1,0 +1,167 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "type": "object",
+    "properties": {
+      "platform": {
+        "type": "string"
+      },
+      "brand": {
+        "type": "string"
+      },
+      "brandMatched": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "handle": {
+        "type": "string"
+      },
+      "creatorName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "profileUrl": {
+        "type": "string"
+      },
+      "creatorId": {
+        "type": "string"
+      },
+      "followers": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "brandProductsCount": {
+        "type": "integer"
+      },
+      "brandMonthlyClicks": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "products": {
+        "type": "array"
+      },
+      "productsReturned": {
+        "type": "integer"
+      },
+      "lastSeenAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bio": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "socials": {
+        "type": "object"
+      },
+      "socialLinks": {
+        "type": "array"
+      },
+      "bioEmails": {
+        "type": "array"
+      },
+      "bioLinks": {
+        "type": "array"
+      },
+      "avatarUrl": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "joinedPlatformAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "isNew": {
+        "type": "boolean"
+      },
+      "scrapedAt": {
+        "type": "string"
+      },
+      "sourceInput": {
+        "type": "string"
+      }
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "Creators",
+      "transformation": {
+        "fields": [
+          "platform",
+          "brand",
+          "handle",
+          "profileUrl",
+          "followers",
+          "brandProductsCount",
+          "brandMonthlyClicks",
+          "lastSeenAt",
+          "socials",
+          "bioEmails",
+          "isNew"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "platform": {
+            "label": "Platform"
+          },
+          "brand": {
+            "label": "Brand"
+          },
+          "handle": {
+            "label": "Creator"
+          },
+          "profileUrl": {
+            "label": "Profile",
+            "format": "link"
+          },
+          "followers": {
+            "label": "Followers (LTK)",
+            "format": "number"
+          },
+          "brandProductsCount": {
+            "label": "Brand products",
+            "format": "number"
+          },
+          "brandMonthlyClicks": {
+            "label": "Monthly clicks (ShopMy)",
+            "format": "number"
+          },
+          "lastSeenAt": {
+            "label": "Last brand post (LTK)",
+            "format": "date"
+          },
+          "socials": {
+            "label": "Socials",
+            "format": "object"
+          },
+          "bioEmails": {
+            "label": "Bio emails",
+            "format": "array"
+          },
+          "isNew": {
+            "label": "New",
+            "format": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

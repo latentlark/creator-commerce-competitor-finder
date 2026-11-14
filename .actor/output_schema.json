@@ -1,0 +1,19 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Creator commerce output",
+  "description": "One dataset item per creator, brand and platform.",
+  "properties": {
+    "overview": {
+      "type": "string",
+      "title": "Creators",
+      "description": "Creators promoting each brand: platform, handle, profile, products linked, clicks, last seen, socials.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+    },
+    "summary": {
+      "type": "string",
+      "title": "Run summary",
+      "description": "Per-brand and per-platform counts and errors.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/SUMMARY"
+    }
+  }
+}
