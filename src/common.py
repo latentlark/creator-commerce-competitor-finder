@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
@@ -27,8 +28,14 @@ def to_list(v: Any) -> list[str]:
     return [x.strip() for x in (v or []) if isinstance(x, str) and x.strip()]
 
 
+def fold(s: str) -> str:
+    """Lowercase and drop accents (L'Oréal -> l'oreal) but keep non-Latin letters (ロート, Ünal -> unal)."""
+    s = unicodedata.normalize('NFKD', (s or '').lower())
+    return ''.join(ch for ch in s if not unicodedata.combining(ch))
+
+
 def norm(s: str) -> str:
-    return re.sub(r'[^a-z0-9]', '', (s or '').lower())
+    return re.sub(r'[\W_]', '', fold(s))
 
 
 def parse_brand(entry: str) -> dict[str, str]:
@@ -53,7 +60,7 @@ def brand_matches(names: list[str], key: str) -> bool:
         nn = norm(n)
         if nn == key:
             return True
-        words = re.findall(r'[a-z0-9]+', n.lower())
+        words = re.findall(r'[^\W_]+', fold(n))
         joined = ''
         for w in words:  # prefix of whole words: 'rhode skin' ok, 'rhodes' not
             joined += w

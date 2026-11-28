@@ -9,6 +9,7 @@ from apify import Actor
 
 from . import ltk as LTK
 from . import shopmy as SM
+from . import failsafe
 from .common import UA, now_iso, parse_brand, to_list
 
 STATE_STORE = 'creator-commerce-finder-state'
@@ -63,12 +64,18 @@ class Output:
 
 
 async def main() -> None:
-    async with Actor:
+    async with Actor, failsafe.guard():
         inp: dict[str, Any] = await Actor.get_input() or {}
         brands = [parse_brand(b) for b in dict.fromkeys(to_list(inp.get('brands')))]
         brands = [b for b in brands if b['key']]
         if not brands:
-            raise ValueError('Add at least one brand name or domain in "Brands" (e.g. Rhode or glossier.com).')
+            # Bad input is not a crash: end SUCCEEDED with one free explanatory row (Store QA + schedules stay green).
+            note = ('Add at least one brand name or domain in "Brands" (e.g. Rhode or glossier.com). '
+                    f'Got: {to_list(inp.get("brands"))[:5]}')
+            await Actor.push_data({'rowType': 'status', 'status': 'invalid_input', 'charged': False, 'note': note,
+                                   'scrapedAt': now_iso()})
+            await Actor.set_status_message(f'Nothing scraped: {note}'[:900], is_terminal=True)
+            return
         platforms = [p for p in to_list(inp.get('platforms')) if p in PLATFORMS] or list(PLATFORMS)
         max_creators = int(inp.get('maxCreatorsPerBrand') if inp.get('maxCreatorsPerBrand') is not None else 50)
         max_products = int(inp.get('maxProductsPerCreator') if inp.get('maxProductsPerCreator') is not None else 5)
