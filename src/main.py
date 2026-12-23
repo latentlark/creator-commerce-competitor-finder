@@ -1,24 +1,49 @@
 from __future__ import annotations
 
 import asyncio
+import math
+import os
 import re
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 from apify import Actor
 
+from . import failsafe
 from . import ltk as LTK
 from . import shopmy as SM
-from . import failsafe
-from .common import UA, now_iso, parse_brand, to_list
+from .common import UA, now_iso, parse_brand, safe_int, to_list
 
 STATE_STORE = 'creator-commerce-finder-state'
 EV_CREATOR, EV_PRODUCT = 'creator', 'product-link'
 PLATFORMS = ('shopmy', 'ltk')
+TIME_MARGIN_SECS = 45
+MEM_SOFT_LIMIT = 0.85
 
 
 def state_key(k: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9!\-_.'()]", '-', k.strip())[:200] or 'default'
+    return re.sub(r"[^a-zA-Z0-9!\-_.'()]", '-', str(k or '').strip())[:200] or 'default'
+
+
+def deadline_epoch() -> float | None:
+    raw = os.environ.get('ACTOR_TIMEOUT_AT') or os.environ.get('APIFY_TIMEOUT_AT')
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+        return dt.timestamp() - TIME_MARGIN_SECS
+    except ValueError:
+        return None
+
+
+def past_deadline(deadline: float | None) -> bool:
+    return deadline is not None and datetime.now(timezone.utc).timestamp() >= deadline
+
+
+def low_memory() -> bool:
+    frac = failsafe.mem_fraction()
+    return frac is not None and frac >= MEM_SOFT_LIMIT
 
 
 class Output:
@@ -42,22 +67,35 @@ class Output:
         if not rows:
             return 0
         allowed = self.cm.calculate_max_event_charge_count_within_limit(EV_CREATOR)
-        if allowed is not None and allowed < len(rows):
+        finite_allowed = allowed is not None and not math.isinf(allowed)
+        if finite_allowed and allowed < len(rows):
             rows, self.limit_hit = rows[:max(0, int(allowed))], True
+        if not rows:
+            return 0
         n_prod = sum(len(r['products']) for r in rows)
         p_allowed = self.cm.calculate_max_event_charge_count_within_limit(EV_PRODUCT)
-        if p_allowed is not None and p_allowed < n_prod:  # keep rows, trim product lists to budget
-            left = max(0, int(p_allowed))
-            for r in rows:
-                r['products'] = r['products'][:left]
-                left -= len(r['products'])
-            n_prod, self.limit_hit = sum(len(r['products']) for r in rows), True
+        if p_allowed is not None and not math.isinf(p_allowed):
+            if finite_allowed and allowed > 0:
+                rem_frac = max(0.0, 1.0 - (len(rows) / float(allowed)))
+                p_cap = int(p_allowed * rem_frac)
+            else:
+                p_cap = max(0, int(p_allowed))
+            if p_cap < n_prod:  # keep creator rows, trim product lists to remaining budget
+                left = max(0, p_cap)
+                for r in rows:
+                    r['products'] = r['products'][:left]
+                    left -= len(r['products'])
+                n_prod, self.limit_hit = sum(len(r['products']) for r in rows), True
         for r in rows:
             self.new_state[f"{r['platform']}:{r.pop('brandKey', '')}:{r['creatorId']}"] = r['scrapedAt']
             r['productsReturned'] = len(r['products'])
-        await Actor.push_data(rows, charged_event_name=EV_CREATOR)
+        res_c = await Actor.push_data(rows, charged_event_name=EV_CREATOR)
+        if getattr(res_c, 'event_charge_limit_reached', False):
+            self.limit_hit = True
         if n_prod:
-            await Actor.charge(EV_PRODUCT, count=n_prod)
+            res_p = await Actor.charge(EV_PRODUCT, count=n_prod)
+            if getattr(res_p, 'event_charge_limit_reached', False):
+                self.limit_hit = True
         self.pushed[rows[0]['platform']] += len(rows)
         self.products += n_prod
         return len(rows)
@@ -66,6 +104,8 @@ class Output:
 async def main() -> None:
     async with Actor, failsafe.guard():
         inp: dict[str, Any] = await Actor.get_input() or {}
+        if not isinstance(inp, dict):
+            inp = {}
         brands = [parse_brand(b) for b in dict.fromkeys(to_list(inp.get('brands')))]
         brands = [b for b in brands if b['key']]
         if not brands:
@@ -77,32 +117,51 @@ async def main() -> None:
             await Actor.set_status_message(f'Nothing scraped: {note}'[:900], is_terminal=True)
             return
         platforms = [p for p in to_list(inp.get('platforms')) if p in PLATFORMS] or list(PLATFORMS)
-        max_creators = int(inp.get('maxCreatorsPerBrand') if inp.get('maxCreatorsPerBrand') is not None else 50)
-        max_products = int(inp.get('maxProductsPerCreator') if inp.get('maxProductsPerCreator') is not None else 5)
-        details = inp.get('includeProfileDetails', True)
+        max_creators = safe_int(inp.get('maxCreatorsPerBrand'), 50, minimum=0)
+        max_products = min(50, safe_int(inp.get('maxProductsPerCreator'), 5, minimum=0))
+        details = bool(inp.get('includeProfileDetails', True))
         want_followers = bool(inp.get('includeLtkFollowers', False))
         only_new = bool(inp.get('onlyNew'))
 
-        store = await Actor.open_key_value_store(name=STATE_STORE)
+        store = None
         skey = state_key(inp.get('monitorKey') or 'default')
-        prev = await store.get_value(skey) if only_new else None
+        prev = None
+        if only_new:
+            try:
+                store = await Actor.open_key_value_store(name=STATE_STORE)
+                raw_prev = await store.get_value(skey)
+                prev = raw_prev if isinstance(raw_prev, dict) else None
+            except Exception as ex:
+                Actor.log.warning(f'Could not open monitor state store: {failsafe.redact(ex)[:200]}')
         out = Output(dict(prev or {}), prev is not None, only_new)
         scraped = now_iso()
         summary: list[dict[str, Any]] = []
         sem = asyncio.Semaphore(5)
+        deadline = deadline_epoch()
+        stopped_reason: str | None = None
 
         async def guarded(coro_fn, *a):
             async with sem:
+                if past_deadline(deadline):
+                    return
                 try:
                     await coro_fn(*a)
                 except Exception as ex:  # keep the base row
-                    Actor.log.debug(f'enrich failed: {ex}')
+                    Actor.log.debug(f'enrich failed: {failsafe.redact(ex)[:200]}')
 
-        async with httpx.AsyncClient(timeout=httpx.Timeout(40, connect=20), headers={'User-Agent': UA},
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=15), headers={'User-Agent': UA},
                                      limits=httpx.Limits(max_connections=8), follow_redirects=True) as c:
             for b in brands:
+                if out.limit_hit or stopped_reason:
+                    break
                 for plat in platforms:
                     if out.limit_hit:
+                        break
+                    if past_deadline(deadline):
+                        stopped_reason = 'time budget reached'
+                        break
+                    if low_memory():
+                        stopped_reason = 'memory safety limit reached'
                         break
                     mod = SM if plat == 'shopmy' else LTK
                     try:
@@ -116,17 +175,17 @@ async def main() -> None:
                             if not out.skip(row):
                                 r['_isNew'] = row['isNew']
                                 probe.append(r)
-                        if max_creators:  # cap after the onlyNew filter so new creators below the top-N surface
+                        if max_creators > 0:  # cap after the onlyNew filter so new creators below the top-N surface
                             probe = probe[:max_creators]
-                        if details and probe:
+                        if details and probe and not past_deadline(deadline):
                             if plat == 'shopmy':
                                 await asyncio.gather(*(guarded(SM.enrich, c, r) for r in probe))
                             else:
                                 try:
-                                    await LTK.enrich_batch(c, probe)
+                                    await LTK.enrich_batch(c, probe, log=Actor.log.warning)
                                 except Exception as ex:
-                                    Actor.log.warning(f'LTK profile details failed: {ex}')
-                        if plat == 'ltk' and want_followers and probe:
+                                    Actor.log.warning(f'LTK profile details failed: {failsafe.redact(ex)[:200]}')
+                        if plat == 'ltk' and want_followers and probe and not past_deadline(deadline):
                             await asyncio.gather(*(guarded(LTK.followers, c, r) for r in probe))
                         rows = []
                         for r in probe:
@@ -136,29 +195,50 @@ async def main() -> None:
                             rows.append(row)
                         info['creatorsOutput'] = await out.push(rows)
                     except Exception as ex:
-                        info = {'platform': plat, 'input': b['input'], 'error': f'{type(ex).__name__}: {ex}'[:300]}
-                        Actor.log.warning(f'{plat} {b["input"]}: {info["error"]}')
+                        err = failsafe.redact(f'{type(ex).__name__}: {ex}')[:300]
+                        info = {'platform': plat, 'input': b['input'], 'error': err}
+                        Actor.log.warning(f'{plat} {b["input"]}: {err}')
                     summary.append(info)
 
-        if only_new:
+        if only_new and store is not None:
             merged = {**out.seen, **out.new_state}
             if len(merged) > 200_000:
                 merged = dict(sorted(merged.items(), key=lambda kv: kv[1] or '', reverse=True)[:200_000])
-            await store.set_value(skey, merged)
+            try:
+                await store.set_value(skey, merged)
+            except Exception as ex:
+                Actor.log.warning(f'Could not save monitor state: {failsafe.redact(ex)[:200]}')
         total = sum(out.pushed.values())
         await Actor.set_value('SUMMARY', {'totalCreators': total, 'productLinks': out.products,
-                                          **{f'{k}Creators': v for k, v in out.pushed.items()}, 'inputs': summary})
+                                          **{f'{k}Creators': v for k, v in out.pushed.items()},
+                                          'stoppedReason': stopped_reason, 'inputs': summary})
         msg = (f'Saved {total} creator rows (ShopMy {out.pushed["shopmy"]}, LTK {out.pushed["ltk"]}) '
                f'with {out.products} product links.')
         if out.limit_hit:
             msg += ' Stopped early: maximum charge for this run reached.'
+        elif stopped_reason:
+            msg += f' Stopped early: {stopped_reason}.'
         if only_new and prev is None:
             msg += ' First monitor run: all creators saved as baseline; next runs output only new ones.'
         if total == 0 and not only_new:
             # Never finish with an empty dataset: one free explanatory row (no charge event).
-            await Actor.push_data({'rowType': 'status', 'status': 'no_creators_found', 'charged': False, 'inputs': summary,
-                                   'note': 'No ShopMy or LTK creators found for these brands. Use the brand name as shoppers '
-                                           'search it (e.g. "Rare Beauty"), or try another platform.'})
-            msg += ' No creators matched: see the status row.'
+            errors = [f'{s["platform"]} ({s["input"]}): {s["error"]}' for s in summary if s.get('error')]
+            if errors:
+                status = 'upstream_error'
+                note = ('Platform error while fetching creators: ' + '; '.join(errors[:3]) +
+                        '. Nothing was charged for this row. Retry in a few minutes.')
+                msg += ' Platform error: see the status row.'
+            elif out.limit_hit or stopped_reason:
+                status = 'stopped_early'
+                why = 'maximum charge limit reached' if out.limit_hit else stopped_reason
+                note = f'Stopped early ({why}) before any creators could be saved. Nothing was charged for this row.'
+                msg += ' See the status row.'
+            else:
+                status = 'no_creators_found'
+                note = ('No ShopMy or LTK creators found for these brands. Use the brand name as shoppers '
+                        'search it (e.g. "Rare Beauty"), or try another platform.')
+                msg += ' No creators matched: see the status row.'
+            await Actor.push_data({'rowType': 'status', 'status': status, 'charged': False, 'inputs': summary,
+                                   'note': note, 'scrapedAt': scraped})
         Actor.log.info(msg)
-        await Actor.set_status_message(msg, is_terminal=True)
+        await Actor.set_status_message(msg[:900], is_terminal=True)

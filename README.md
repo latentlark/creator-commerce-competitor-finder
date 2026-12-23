@@ -1,4 +1,4 @@
-# Creator Commerce Competitor Finder — LTK & ShopMy
+# Creator Commerce Competitor Finder: LTK & ShopMy
 
 Find out **which creators promote a brand** on **LTK (LIKEtoKNOW.it)** and **ShopMy**. Give it your competitors' brand names (or your own) and get one row per creator: handle, profile link, how many of the brand's products they link, ShopMy monthly clicks, the date of their latest LTK post with the brand, plus their bio and public Instagram, TikTok, YouTube and website links.
 
@@ -10,9 +10,9 @@ Use it to build an outreach list of creators who already sell your category, or 
 
 *Real output from a test run for `Glossier` (ShopMy and LTK). Built and maintained by LatentLark.* Want it in a spreadsheet? Send every run to Google Sheets with [Google Sheets Export & Import (No OAuth)](https://apify.com/latentlark/sheets-export).
 
-## Quick start (first run in about 30 seconds)
+## Quick start (first run in about 10 seconds)
 1. Click **Try for free** (or **Start** in Console). The form is prefilled with `Glossier`, both platforms, 3 creators per platform and 1 product link each.
-2. Click **Start**. You get 6 Glossier creators (3 from ShopMy, 3 from LTK) in the **Output** tab for about $0.05.
+2. Click **Start**. You get 6 Glossier creators (3 from ShopMy, 3 from LTK) and 6 product links in the **Output** tab for about $0.05 ($0.01 start + 6 creators + 6 product links).
 3. Replace `Glossier` with your competitors (one per line), for example `Rhode Skin`, `Summer Fridays` or `tower28beauty.com`. Raise **Max creators** when you want more.
 4. For alerts, turn on **Only new creators since last run**, set a **Monitor key** like `skincare-competitors`, **Save as task** and add a weekly **Schedule**.
 
@@ -33,7 +33,7 @@ Use it to build an outreach list of creators who already sell your category, or 
 | `brands` | Brand names (`Rhode Skin`, `Glossier`) or brand domains (`glossier.com`), one per line |
 | `platforms` | `shopmy`, `ltk` or both (default both) |
 | `maxCreatorsPerBrand` | Top creators per brand and platform (ShopMy by clicks on the brand, LTK by number of brand products linked). Keeps cost predictable. 0 = no limit |
-| `maxProductsPerCreator` | Brand product links listed in each row (title, link, price, image). 0 = counts only |
+| `maxProductsPerCreator` | Brand product links listed in each row (title, link, price, image). 0 = counts only (no product-link charges) |
 | `includeProfileDetails` | Name, bio, social links, emails written in the public bio and the LTK latest-post date (on by default) |
 | `includeLtkFollowers` | LTK follower count from the public profile page (off by default; slower, no extra charge) |
 | `onlyNew` + `monitorKey` | Output only creators not seen in earlier runs with the same key |
@@ -74,7 +74,7 @@ One item per creator, brand and platform. Example (LTK, shortened):
 }
 ```
 
-ShopMy rows have `brandMonthlyClicks` (the creator's monthly clicks on the brand's products) and `joinedPlatformAt`. `followers` and `lastSeenAt` are `null` on ShopMy because it doesn't show them publicly. The `SUMMARY` record in the key-value store lists counts per brand and platform, and for ShopMy the brand names that match your query (useful when names collide).
+ShopMy rows have `brandMonthlyClicks` (the creator's monthly clicks on the brand's products) and `joinedPlatformAt`. `followers` and `lastSeenAt` are `null` on ShopMy because it doesn't show them publicly. The `SUMMARY` record in the key-value store lists counts per brand and platform, any platform errors, and for ShopMy the brand names that match your query (useful when names collide).
 
 ## Pricing (pay per event)
 | Event | Free plan | Bronze | Silver | Gold+ |
@@ -85,7 +85,7 @@ ShopMy rows have `brandMonthlyClicks` (the creator's monthly clicks on the brand
 
 Paid Apify plans pay 10% (Bronze), 20% (Silver) or 30% (Gold and up) less per creator and product link.
 
-Example (free plan): 50 creators with 3 product links each cost $0.01 + $0.25 + $0.30 = $0.56. Set **Max product links per creator** to 0 to pay for creators only. The run stops cleanly when it reaches your maximum charge.
+Example (free plan): 50 creators with 3 product links each cost $0.01 + $0.25 + $0.30 = $0.56. Set **Max product links per creator** to 0 to pay for creators only. Status rows (`rowType: "status"`) are never charged. The run stops cleanly when it reaches your maximum charge.
 
 ## Limitations
 - **Platforms:** LTK and ShopMy only. Amazon Influencer storefronts are not supported: Amazon has no public way to list the influencers of a brand.
@@ -95,7 +95,10 @@ Example (free plan): 50 creators with 3 product links each cost $0.01 + $0.25 + 
 - Followers come from LTK only (opt-in). Emails appear only when a creator wrote one in their public bio.
 
 ## FAQ
-**I got 0 results.** Check the brand spelling the way shoppers see it on the platform (e.g. `Rhode Skin`, not `rhode beauty`). Look at `SUMMARY` → `platformBrandsForQuery` for the names ShopMy knows. Some small brands are on only one platform.
+**I got 0 results (or a status row).** When no creators are saved, the run writes one free `rowType: "status"` row (`charged: false`) instead of an empty dataset. Check `status`:
+- `no_creators_found`: check the brand spelling the way shoppers see it on the platform (e.g. `Rhode Skin`, not `rhode beauty`), and look at `SUMMARY` -> `platformBrandsForQuery` for the names ShopMy knows. Some small brands are on only one platform.
+- `upstream_error`: ShopMy or LTK temporarily rate-limited or blocked requests; retry in a few minutes.
+- `invalid_input`: add at least one brand name or domain in **Brands**.
 
 **Only new creators returned nothing.** On scheduled runs that is normal: nobody new started promoting the brand since the last run with that Monitor key.
 

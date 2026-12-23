@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import re
 from typing import Any, Callable
+from urllib.parse import quote
 
 import httpx
 
-from .common import bio_contacts, brand_matches, social_map
+from .common import bio_contacts, brand_matches, request_json, social_map
 
 SEARCH = 'https://api-gateway.rewardstyle.com/api/consumer_search/v1/search'
 LTKS = 'https://api-gateway.rewardstyle.com/api/ltk/v2/ltks/'
@@ -25,12 +26,12 @@ FOLLOWERS_RE = re.compile(r'followerStatistics:\{"([0-9a-f-]{36})":(\d+)\}')
 async def search(c: httpx.AsyncClient, query: str, max_pages: int = MAX_PAGES):
     seen: set[Any] = set()
     for page in range(1, max_pages + 1):
-        r = await c.post(SEARCH, json={'query': query, 'types': ['post', 'product'], 'page': page,
-                                       'limit': PAGE_SIZE}, headers=HEADERS)
-        if r.status_code in (401, 403):
-            raise PermissionError(f'LTK search blocked ({r.status_code})')
-        r.raise_for_status()
-        items = [i for i in r.json().get('items') or [] if i.get('type') == 'product'
+        d = await request_json(
+            c, 'POST', SEARCH,
+            json_body={'query': query, 'types': ['post', 'product'], 'page': page, 'limit': PAGE_SIZE},
+            headers=HEADERS, label='LTK search',
+        )
+        items = [i for i in d.get('items') or [] if isinstance(i, dict) and i.get('type') == 'product'
                  and i.get('product_id') not in seen]
         seen |= {i.get('product_id') for i in items}
         if not items:
@@ -39,6 +40,7 @@ async def search(c: httpx.AsyncClient, query: str, max_pages: int = MAX_PAGES):
 
 
 def product_link(i: dict[str, Any], name: str) -> dict[str, Any]:
+    safe_name = quote(name, safe='')
     return {
         'title': i.get('name'),
         'url': (i.get('rstyle_link') or '').replace('\\u0026', '&') or None,
@@ -46,7 +48,7 @@ def product_link(i: dict[str, Any], name: str) -> dict[str, Any]:
         'currency': i.get('currency'),
         'imageUrl': i.get('image_url'),
         'retailer': (i.get('retailers') or [None])[0],
-        'postUrl': f'https://www.shopltk.com/explore/{name}/posts/{i["post_id"]}' if i.get('post_id') else None,
+        'postUrl': f'https://www.shopltk.com/explore/{safe_name}/posts/{i["post_id"]}' if i.get('post_id') else None,
         'postId': i.get('post_id'),
     }
 
@@ -55,35 +57,42 @@ async def collect(c: httpx.AsyncClient, brand: dict[str, str], max_creators: int
                   log: Callable[[str], Any] = print) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     creators: dict[str, dict[str, Any]] = {}
     info: dict[str, Any] = {'platform': 'ltk', 'input': brand['input'], 'productsScanned': 0, 'brandProducts': 0}
-    async for items in search(c, brand['query']):
-        for i in items:
-            info['productsScanned'] += 1
-            labels = (i.get('brands') or []) + (i.get('retailers') or [])
-            if not brand_matches(labels, brand['key']):
-                continue
-            info['brandProducts'] += 1
-            pid, name = i.get('profile_id'), i.get('profile_display_name')
-            if not pid or not name:
-                continue
-            row = creators.setdefault(pid, {'creatorId': pid, 'handle': name, 'productsCount': 0, 'products': [],
-                                            'postIds': [], 'brandMatched': next((b for b in labels if
-                                                                                 brand_matches([b], brand['key'])), None)})
-            row['productsCount'] += 1
-            if i.get('post_id') and i['post_id'] not in row['postIds']:
-                row['postIds'].append(i['post_id'])
-            link = product_link(i, name)
-            if len(row['products']) < max_products and (link['title'] or link['url']) not in {
-                    x['title'] or x['url'] for x in row['products']}:
-                row['products'].append(link)
+    try:
+        async for items in search(c, brand['query']):
+            for i in items:
+                info['productsScanned'] += 1
+                labels = (i.get('brands') or []) + (i.get('retailers') or [])
+                if not brand_matches(labels, brand['key']):
+                    continue
+                info['brandProducts'] += 1
+                pid, name = i.get('profile_id'), i.get('profile_display_name')
+                if not pid or not name:
+                    continue
+                row = creators.setdefault(pid, {'creatorId': pid, 'handle': name, 'productsCount': 0, 'products': [],
+                                                'postIds': [], 'brandMatched': next((b for b in labels if
+                                                                                     brand_matches([b], brand['key'])), None)})
+                row['productsCount'] += 1
+                if i.get('post_id') and i['post_id'] not in row['postIds']:
+                    row['postIds'].append(i['post_id'])
+                link = product_link(i, name)
+                if len(row['products']) < max_products and (link['title'] or link['url']) not in {
+                        x['title'] or x['url'] for x in row['products']}:
+                    row['products'].append(link)
+    except Exception as ex:
+        if not creators:
+            raise
+        info['partialError'] = f'{type(ex).__name__}: {ex}'[:240]
+        log(f'LTK "{brand["query"]}" partial error after {len(creators)} creators: {info["partialError"]}')
     ranked = sorted(creators.values(), key=lambda r: -r['productsCount'])
-    if max_creators:
+    if max_creators > 0:
         ranked = ranked[:max_creators]
     info['creatorsFound'] = len(creators)
     log(f'LTK "{brand["query"]}": {info["brandProducts"]} brand products, {len(creators)} creators')
     return {r['creatorId']: r for r in ranked}, info
 
 
-async def enrich_batch(c: httpx.AsyncClient, rows: list[dict[str, Any]]) -> None:
+async def enrich_batch(c: httpx.AsyncClient, rows: list[dict[str, Any]],
+                       log: Callable[[str], Any] | None = None) -> None:
     """Fills post dates (lastSeenAt for the brand) and profile data via side-loaded profiles."""
     want: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -93,12 +102,20 @@ async def enrich_batch(c: httpx.AsyncClient, rows: list[dict[str, Any]]) -> None
     profiles: dict[str, dict[str, Any]] = {}
     for k in range(0, len(ids), IDS_BATCH):
         chunk = ids[k:k + IDS_BATCH]
-        resp = await c.get(LTKS, params=[('ids[]', x) for x in chunk], headers=HEADERS)
-        resp.raise_for_status()
-        d = resp.json()
+        try:
+            d = await request_json(
+                c, 'GET', LTKS, params=[('ids[]', x) for x in chunk], headers=HEADERS, label='LTK profiles'
+            )
+        except Exception as ex:
+            if log:
+                log(f'LTK profile batch {k // IDS_BATCH + 1} failed: {type(ex).__name__}: {ex}')
+            continue
         for p in d.get('profiles') or []:
-            profiles[p['id']] = p
+            if isinstance(p, dict) and p.get('id'):
+                profiles[p['id']] = p
         for l in d.get('ltks') or []:
+            if not isinstance(l, dict):
+                continue
             r = want.get(l.get('id'))
             dp = l.get('date_published')
             if r is not None and dp and (not r.get('lastSeenAt') or dp > r['lastSeenAt']):
@@ -120,7 +137,8 @@ async def enrich_batch(c: httpx.AsyncClient, rows: list[dict[str, Any]]) -> None
 
 
 async def followers(c: httpx.AsyncClient, row: dict[str, Any]) -> None:
-    r = await c.get(f'https://www.shopltk.com/explore/{row["handle"]}', headers={'Accept': 'text/html'})
+    safe_handle = quote(row['handle'], safe='')
+    r = await c.get(f'https://www.shopltk.com/explore/{safe_handle}', headers={'Accept': 'text/html'})
     if r.status_code != 200:
         return
     for pid, n in FOLLOWERS_RE.findall(r.text):
@@ -129,13 +147,14 @@ async def followers(c: httpx.AsyncClient, row: dict[str, Any]) -> None:
 
 
 def to_row(r: dict[str, Any], brand: dict[str, str]) -> dict[str, Any]:
+    safe_handle = quote(r['handle'], safe='')
     return {
         'platform': 'ltk',
         'brand': brand['input'],
         'brandMatched': r.get('brandMatched'),
         'handle': r['handle'],
         'creatorName': r.get('creatorName'),
-        'profileUrl': f'https://www.shopltk.com/explore/{r["handle"]}',
+        'profileUrl': f'https://www.shopltk.com/explore/{safe_handle}',
         'creatorId': r['creatorId'],
         'followers': r.get('followers'),
         'brandProductsCount': r['productsCount'],
