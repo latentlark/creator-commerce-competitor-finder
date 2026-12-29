@@ -2,7 +2,7 @@
   "actorSpecification": 1,
   "name": "creator-commerce-competitor-finder",
   "title": "ShopMy & LTK Creator Finder: Affiliate Creators by Brand",
-  "description": "Find the creators and influencers who promote a brand (yours or a competitor's) on ShopMy and LTK (LIKEtoKNOW.it) creator storefronts. Enter brand names or domains and get one row per creator: profile, affiliate product links, ShopMy clicks, latest LTK brand post, bio and public Instagram, TikTok and YouTube links. Schedule with 'only new' to catch new affiliates.",
+  "description": "Find creators and influencers who promote a brand (yours or a competitor's) on ShopMy and LTK (LIKEtoKNOW.it). One row per creator: profile, affiliate product links, ShopMy clicks, latest LTK brand post, bio and public social links. Schedule 'only new' to catch new affiliates.",
   "version": "0.1",
   "buildTag": "latest",
   "input": "./input_schema.json",
