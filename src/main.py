@@ -13,6 +13,7 @@ from apify import Actor
 from . import failsafe
 from . import ltk as LTK
 from . import shopmy as SM
+from .intel import run_creator_affiliate_intel
 from .common import UA, now_iso, parse_brand, safe_int, to_list
 
 STATE_STORE = 'creator-commerce-finder-state'
@@ -106,6 +107,18 @@ async def main() -> None:
         inp: dict[str, Any] = await Actor.get_input() or {}
         if not isinstance(inp, dict):
             inp = {}
+        mode = (inp.get('mode') or '').strip().lower()
+        if mode == 'creator_affiliate_intel' or (
+            not mode and not inp.get('brands') and (inp.get('creators') or inp.get('datasetId'))
+        ):
+            await run_creator_affiliate_intel(
+                inp,
+                state_key_fn=state_key,
+                deadline_epoch_fn=deadline_epoch,
+                past_deadline_fn=past_deadline,
+                low_memory_fn=low_memory,
+            )
+            return
         brands = [parse_brand(b) for b in dict.fromkeys(to_list(inp.get('brands')))]
         brands = [b for b in brands if b['key']]
         if not brands:

@@ -106,6 +106,71 @@ One item per creator, brand and platform. Example (LTK, shortened):
 
 ShopMy rows have `brandMonthlyClicks` (the creator's monthly clicks on the brand's products) and `joinedPlatformAt`. `followers` and `lastSeenAt` are `null` on ShopMy because it doesn't show them publicly. The `SUMMARY` record in the key-value store lists counts per brand and platform, any platform errors, and for ShopMy the brand names that match your query (useful when names collide).
 
+
+## Mode 2: Creator affiliate intelligence (creator-first audit)
+Switch **Mode** to `creator_affiliate_intel` to go from a shortlist of creators (or an existing Brand discovery `datasetId`) to one merged record per creator: the brands and retailers they promote across **ShopMy**, **LTK**, **YouTube descriptions** (via official API), **creator-owned blogs** (capped), and best-effort bio pages (**Linktree**, **Beacons**, **Stan**), the **affiliate network** behind each link, **promo codes**, **competitor-conflict flags**, and **change tracking**.
+
+No Apify Store Actor joins one creator's ShopMy and LTK storefronts with their content and bio links into one record with network evidence and competitor-conflict flags.
+
+*Safety and privacy:* profiles are joined strictly through explicit links (never by matching handles). No emails or phone numbers are collected in this mode. Short-link redirect following is off by default (opt-in, capped at 5 per creator, private IPs blocked). Amazon, Walmart, Target, TikTok and Instagram are not scraped as sources, though outbound affiliate links to them are classified. If Linktree, Beacons or Stan returns a 403 or bot challenge, the Actor stops that source and writes a free status row.
+
+### Example input (creator affiliate intelligence)
+```json
+{
+  "mode": "creator_affiliate_intel",
+  "creators": [
+    "https://shopmy.us/kstumpe",
+    "https://www.shopltk.com/explore/Everyday_Tina"
+  ],
+  "competitorBrands": ["Glossier", "Target", "Amazon"],
+  "maxCreators": 10,
+  "maxItemsPerSource": 30,
+  "resolveShortLinks": false,
+  "onlyChanges": false
+}
+```
+
+You can also pass `datasetId` from an earlier Brand discovery run to audit every creator it found in one step, or pass grouped objects like `{"name": "Kelly Stumpe", "urls": ["https://shopmy.us/kstumpe", "https://www.youtube.com/@TheCarMom"]}`.
+
+### Sample output (one merged row per creator)
+```json
+{
+  "rowType": "creator",
+  "mode": "creator_affiliate_intel",
+  "creatorId": "shopmy:kstumpe",
+  "creatorName": "Kelly Stumpe",
+  "profiles": [
+    {"platform": "shopmy", "url": "https://shopmy.us/kstumpe", "handle": "kstumpe", "linkedFrom": "input", "matchConfidence": "input"},
+    {"platform": "youtube", "url": "https://www.youtube.com/@TheCarMom", "handle": "@TheCarMom", "linkedFrom": "shopmy:kstumpe", "matchConfidence": "explicit_link"}
+  ],
+  "brands": ["GRACO", "Glossier"],
+  "retailers": ["Amazon", "Glossier"],
+  "networks": ["amazon_associates", "shopmy"],
+  "platforms": ["shopmy"],
+  "commercialLinkCount": 24,
+  "competitorConflicts": [
+    {"competitorBrand": "Amazon", "matchedBrand": "Amazon", "network": "amazon_associates", "sourcePlatform": "shopmy", "url": "https://www.amazon.com/dp/..."}
+  ],
+  "promoCodes": [],
+  "sourceStatus": [
+    {"source": "shopmy", "url": "https://shopmy.us/kstumpe", "status": "ok", "itemsFound": 24, "note": null},
+    {"source": "youtube", "url": "https://www.youtube.com/@TheCarMom", "status": "skipped", "itemsFound": 0, "note": "No youtubeApiKey provided; skipped YouTube Data API v3"}
+  ],
+  "networkRuleVersion": "2026-12-29.1",
+  "status": "ok",
+  "charged": true
+}
+```
+
+### YouTube Data API v3 key (optional)
+YouTube scanning uses only the official YouTube Data API v3 through the optional secret field `youtubeApiKey`:
+- **Without a key:** YouTube is skipped cleanly with a free `skipped` status entry, and all other selected sources still run.
+- **With your own key:** the Actor reads the creator's public channel description and recent video descriptions (up to `maxItemsPerSource`, capped at 30) to extract affiliate links, affiliate networks, promo codes and explicit links to ShopMy/LTK/blogs.
+- **How to get a free key:** open Google Cloud Console, create or pick a project, enable **YouTube Data API v3**, and create an **API key** under **Credentials**. Google's free tier includes **10,000 units per day** (each creator uses about 2 units). Your key is marked secret in Apify and is never logged or written to output.
+
+### Affiliate networks classified
+Classified with a versioned rule table (`networkRuleVersion: 2026-12-29.1`): `shopmy`, `ltk`, `amazon_associates`, `impact`, `awin`, `cj`, `shareasale`, `rakuten`, `skimlinks`, `sovrn`, `mavely`, `levanta`, `partnerstack`, `howl` and `direct_referral`.
+
 ## Pricing (pay per event)
 | Event | Free plan | Bronze | Silver | Gold+ |
 |---|---|---|---|---|
@@ -116,6 +181,16 @@ ShopMy rows have `brandMonthlyClicks` (the creator's monthly clicks on the brand
 Paid Apify plans pay 10% (Bronze), 20% (Silver) or 30% (Gold and up) less per creator and product link.
 
 Example (free plan): 50 creators with 3 product links each cost $0.01 + $0.25 + $0.30 = $0.56. Set **Max product links per creator** to 0 to pay for creators only. Status rows (`rowType: "status"`) are never charged. The run stops cleanly when it reaches your maximum charge.
+
+
+**Creator affiliate intelligence mode** uses its own event and never charges `creator` or `product-link` (and Brand discovery never charges `creator-footprint`):
+
+| Event | Free plan | Bronze | Silver | Gold+ |
+|---|---|---|---|---|
+| Actor start (per GB memory, min 1) | $0.01 | $0.01 | $0.01 | $0.01 |
+| Creator affiliate footprint (`creator-footprint`) | $0.015 ($15 per 1,000) | $0.0135 | $0.012 | $0.0105 |
+
+Charged once per unique creator with at least one commercial link. Empty, status, failed, partial-due-to-failure and unchanged-monitoring rows are free.
 
 ## Limitations
 - **Platforms:** LTK and ShopMy only. Amazon Influencer storefronts are not supported: Amazon has no public way to list the influencers of a brand.

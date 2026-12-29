@@ -3,6 +3,22 @@
   "type": "object",
   "schemaVersion": 1,
   "properties": {
+    "mode": {
+      "title": "Mode",
+      "type": "string",
+      "description": "Brand discovery (default): enter brand names to find creators on ShopMy and LTK. Creator affiliate intelligence: enter creator URLs or a Creator Commerce datasetId to get one merged record per creator with brands, affiliate networks, promo codes and competitor-conflict flags.",
+      "editor": "select",
+      "enum": [
+        "brand_discovery",
+        "creator_affiliate_intel"
+      ],
+      "enumTitles": [
+        "Brand discovery (brand -> creators on ShopMy & LTK)",
+        "Creator affiliate intelligence (creator -> brands, networks & conflicts)"
+      ],
+      "default": "brand_discovery",
+      "prefill": "brand_discovery"
+    },
     "brands": {
       "title": "Brands",
       "type": "array",
@@ -80,9 +96,103 @@
       "description": "Name for this watch list, e.g. skincare-competitors. Runs with the same key share the 'seen' list.",
       "editor": "textfield",
       "default": "default"
+    },
+    "creators": {
+      "title": "Creators (creator affiliate intelligence mode)",
+      "type": "array",
+      "description": "List of creator profile URLs (ShopMy, LTK, YouTube, creator blog, Linktree, Beacons or Stan) or objects like {\"name\": \"Kelly Stumpe\", \"urls\": [\"https://shopmy.us/kstumpe\", \"https://www.youtube.com/@TheCarMom\"]}. Profiles are joined only through explicit links, never by matching handles.",
+      "editor": "json",
+      "sectionCaption": "Creator affiliate intelligence mode",
+      "sectionDescription": "Used when Mode is set to Creator affiliate intelligence. Existing Brand discovery inputs above are ignored in this mode."
+    },
+    "datasetId": {
+      "title": "Creator Commerce dataset ID",
+      "type": "string",
+      "description": "Optional Apify dataset ID from an earlier Brand discovery run. Its creator profileUrl, socialLinks and bioLinks are loaded as seeds.",
+      "editor": "textfield"
+    },
+    "sources": {
+      "title": "Sources to scan",
+      "type": "array",
+      "description": "Which sources to scan per creator. Linktree, Beacons and Stan are best-effort and stop cleanly with a free status row if blocked. YouTube uses the official YouTube Data API v3 when youtubeApiKey is supplied.",
+      "editor": "select",
+      "items": {
+        "type": "string",
+        "enum": [
+          "shopmy",
+          "ltk",
+          "youtube",
+          "blog",
+          "linktree",
+          "beacons",
+          "stan"
+        ],
+        "enumTitles": [
+          "ShopMy storefront",
+          "LTK (LIKEtoKNOW.it) storefront",
+          "YouTube descriptions (official API v3)",
+          "Creator-owned blog (capped)",
+          "Linktree (best-effort)",
+          "Beacons (best-effort)",
+          "Stan (best-effort)"
+        ]
+      },
+      "default": [
+        "shopmy",
+        "ltk",
+        "youtube",
+        "blog",
+        "linktree",
+        "beacons",
+        "stan"
+      ]
+    },
+    "youtubeApiKey": {
+      "title": "YouTube Data API v3 key (optional)",
+      "type": "string",
+      "description": "Optional free Google Cloud YouTube Data API v3 key (10,000 units/day free). Without a key, YouTube is skipped cleanly with a free status entry. Never logged or stored in output.",
+      "editor": "textfield",
+      "isSecret": true
+    },
+    "competitorBrands": {
+      "title": "Competitor brands to flag",
+      "type": "array",
+      "description": "Optional brand names or domains (e.g. Glossier, Rhode Skin). Matching commercial links are listed in competitorConflicts.",
+      "editor": "stringList"
+    },
+    "filterBrands": {
+      "title": "Filter to specific brands",
+      "type": "array",
+      "description": "Optional brand names or domains. When set, only commercial links matching these brands are kept.",
+      "editor": "stringList"
+    },
+    "maxCreators": {
+      "title": "Max creators (intelligence mode)",
+      "type": "integer",
+      "description": "Maximum unique creators to audit in creator_affiliate_intel mode. 0 = no limit.",
+      "minimum": 0,
+      "default": 25
+    },
+    "maxItemsPerSource": {
+      "title": "Max items per source",
+      "type": "integer",
+      "description": "Cap on products, posts or commercial links collected per source for each creator (1 to 100).",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 30
+    },
+    "resolveShortLinks": {
+      "title": "Resolve short links (opt-in)",
+      "type": "boolean",
+      "description": "Follows up to 5 shortened/redirector links per creator to uncover the destination brand, blocking private/internal IP addresses. Off by default to avoid triggering affiliate clicks.",
+      "default": false
+    },
+    "onlyChanges": {
+      "title": "Only changed creators since last run",
+      "type": "boolean",
+      "description": "Monitoring mode for creator_affiliate_intel: outputs (and charges for) only creators whose brands, networks or links changed since the last run with the same Monitor key.",
+      "default": false
     }
   },
-  "required": [
-    "brands"
-  ]
+  "required": []
 }
