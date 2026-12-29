@@ -1,4 +1,6 @@
-# Creator Commerce Competitor Finder: LTK & ShopMy
+# ShopMy & LTK Creator Finder: Affiliate Creators by Brand
+
+*Creator Commerce Competitor Finder, built and maintained by The LatentLark team.*
 
 Find out **which creators promote a brand** on **LTK (LIKEtoKNOW.it)** and **ShopMy**. Give it your competitors' brand names (or your own) and get one row per creator: handle, profile link, how many of the brand's products they link, ShopMy monthly clicks, the date of their latest LTK post with the brand, plus their bio and public Instagram, TikTok, YouTube and website links.
 
@@ -8,7 +10,35 @@ Use it to build an outreach list of creators who already sell your category, or 
 
 ![Creator Commerce Competitor Finder results: one row per creator with platform, handle, LTK followers, brand products linked, ShopMy monthly clicks, last brand post and social links](https://api.apify.com/v2/key-value-stores/Tv899H9p8Kim9T8M2/records/creator-commerce-results-table.png?signature=EkhwSlEc4ULW24nstO1F)
 
-*Real output from a test run for `Glossier` (ShopMy and LTK). Built and maintained by LatentLark.* Want it in a spreadsheet? Send every run to Google Sheets with [Google Sheets Export & Import (No OAuth)](https://apify.com/latentlark/sheets-export).
+*Real output from a test run for `Glossier` (ShopMy and LTK). Built and maintained by The LatentLark team.* Want it in a spreadsheet? Send every run to Google Sheets with [Google Sheets Export & Import (No OAuth)](https://apify.com/latentlark/sheets-export).
+
+## First run: one click, about 6 seconds
+The input form is already filled with this example. Leave it as it is and click **Start**:
+
+```json
+{
+  "brands": ["Glossier"],
+  "platforms": ["shopmy", "ltk"],
+  "maxCreatorsPerBrand": 3,
+  "maxProductsPerCreator": 1,
+  "includeProfileDetails": true
+}
+```
+
+This is the same input as the Store example and the form prefill. It returns the top 3 ShopMy creators and the top 3 LTK creators for `Glossier`, with 1 brand product link each, for about $0.05 on the Free plan ($0.01 start + 6 creators + 6 product links).
+
+**Sample output** (one row per creator, from a prefilled test run on 23 Dec 2026; creators and numbers change as people post):
+
+| Platform | Creator | Handle | Brand products linked | ShopMy monthly clicks | Latest LTK brand post | Example brand product linked | Public socials |
+|---|---|---|---|---|---|---|---|
+| ShopMy | Kelly Stumpe | [kstumpe](https://shopmy.us/kstumpe) | 1 | 13,597 | n/a | Glossier You Eau de Parfum | Instagram, TikTok, YouTube |
+| ShopMy | Evie Cavalier | [eviecavalier](https://shopmy.us/eviecavalier) | 1 | 882 | n/a | You Rêve Eau De Parfum | Instagram, TikTok |
+| ShopMy | Christina Ford | [christina_ford_5983](https://shopmy.us/christina_ford_5983) | 1 | 691 | n/a | Glossier You Eau de Parfum | Instagram, Facebook |
+| LTK | Christina Chapman | [Everyday_Tina](https://www.shopltk.com/explore/Everyday_Tina) | 13 | n/a | 2026-12-21 | Glossier Crème de You Dry-Touch Body Butter | Instagram |
+| LTK | Karina Reske | [karinastylediaries](https://www.shopltk.com/explore/karinastylediaries) | 10 | n/a | 2026-12-02 | Glossier Lip Line Enhancing Lip Liner Pencil | Instagram, website |
+| LTK | Whitney Rife | [whitneynrife](https://www.shopltk.com/explore/whitneynrife) | 9 | n/a | 2026-12-18 | Glossier You | Instagram |
+
+ShopMy does not show followers or post dates publicly, and LTK does not show clicks, so those cells are empty (`null` in the dataset). Download the full rows as JSON, CSV or Excel from the **Output** tab.
 
 ## Quick start (first run in about 10 seconds)
 1. Click **Try for free** (or **Start** in Console). The form is prefilled with `Glossier`, both platforms, 3 creators per platform and 1 product link each.
