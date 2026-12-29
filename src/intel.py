@@ -27,6 +27,7 @@ from .networks import (
     RULE_VERSION,
     SHORTENER_HOSTS,
     brand_key,
+    canonical_link_for_diff,
     classify_url,
     domain_to_brand_or_retailer,
     resolve_redirect_safe,
@@ -142,9 +143,8 @@ async def load_dataset_seeds(dataset_id: str, limit: int) -> tuple[list[dict[str
     if not ds_id:
         return [], None
     try:
-        ds = await Actor.open_dataset(id=ds_id)
-        data = await ds.get_data(limit=max(limit * 3, 200) if limit > 0 else 2000)
-        items = data.items if hasattr(data, 'items') else (data.get('items') if isinstance(data, dict) else [])
+        res = await Actor.apify_client.dataset(ds_id).list_items(limit=max(limit * 3, 200) if limit > 0 else 2000)
+        items = res.items if hasattr(res, 'items') else (res.get('items') if isinstance(res, dict) else [])
     except Exception as ex:
         return [], f'Could not read datasetId "{ds_id}": {failsafe.redact(ex)[:200]}'
 
@@ -500,7 +500,7 @@ async def run_creator_affiliate_intel(
         retailers_list = sorted(retailers_set)
         networks_list = sorted(networks_set)
         platforms_list = sorted(platforms_set)
-        link_urls = [lk['url'] for lk in dedup_links]
+        link_urls = sorted({canonical_link_for_diff(lk['url']) for lk in dedup_links})
 
         primary_key = next(iter(profiles_by_key.keys()))
         changes, has_changes = _compute_changes(prev_state.get(primary_key), brands_list, networks_list, link_urls)

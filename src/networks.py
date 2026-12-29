@@ -15,7 +15,7 @@ RULE_VERSION = '2026-12-29.1'
 NETWORK_HOST_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ('ltk', ('rstyle.me', 'liketk.it', 'on.ltk.com', 'shopltk.com', 'rewardstyle.com')),
     ('shopmy', ('shopmy.us', 'go.shopmy.us', 'shopmy.co', 'myshlf.us')),
-    ('amazon_associates', ('amzn.to', 'amzn.eu', 'amzn.asia', 'a.co')),
+    ('amazon_associates', ('amzn.to', 'amzn.eu', 'amzn.asia', 'a.co', 'amzlink.to')),
     ('impact', ('impact.com', 'sjv.io', 'pxf.io', 'evyy.net', '7eer.net', 'ojrq.net', 'goto.target.com', 'goto.walmart.com')),
     ('awin', ('awin1.com', 'tidd.ly', 'zenaps.com')),
     ('cj', ('anrdoezrs.net', 'dpbolvw.net', 'jdoqocy.com', 'kqzyfj.com', 'tkqlhce.com', 'emjcd.com')),
@@ -27,6 +27,7 @@ NETWORK_HOST_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ('levanta', ('levanta.io', 'lvnta.com', 'get.levanta.io')),
     ('partnerstack', ('grsm.io', 'partnerstack.com')),
     ('howl', ('shop-links.co', 'howl.me', 'howl.link')),
+    ('partnerize', ('prf.hn', 'partnerize.com')),
 )
 
 # Query parameter signatures for networks that appear on merchant domains.
@@ -307,3 +308,25 @@ async def resolve_redirect_safe(c: httpx.AsyncClient, url: str, max_hops: int = 
             continue
         return cur
     return cur if is_safe_public_url(cur) else None
+
+
+VOLATILE_QUERY_PARAMS = frozenset({
+    'clickid', 'cid', 'li', 'sms_click_id', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_referrer',
+})
+
+
+def canonical_link_for_diff(url: str) -> str:
+    """Normalizes a commercial URL for monitoring diffs by stripping volatile per-fetch click IDs."""
+    u = (url or '').strip()
+    emb = extract_embedded_destination(u)
+    target = emb or u
+    try:
+        p = urlparse(target)
+        host = (p.hostname or '').lower()
+        path = (p.path or '').rstrip('/')
+        qs = parse_qs(p.query, keep_blank_values=False)
+        kept = sorted((k.lower(), v[0]) for k, v in qs.items() if k.lower() not in VOLATILE_QUERY_PARAMS and v)
+        qstr = '&'.join(f'{k}={v}' for k, v in kept)
+        return f'{host}{path}?{qstr}' if qstr else f'{host}{path}'
+    except Exception:
+        return u

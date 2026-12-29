@@ -169,7 +169,7 @@ YouTube scanning uses only the official YouTube Data API v3 through the optional
 - **How to get a free key:** open Google Cloud Console, create or pick a project, enable **YouTube Data API v3**, and create an **API key** under **Credentials**. Google's free tier includes **10,000 units per day** (each creator uses about 2 units). Your key is marked secret in Apify and is never logged or written to output.
 
 ### Affiliate networks classified
-Classified with a versioned rule table (`networkRuleVersion: 2026-12-29.1`): `shopmy`, `ltk`, `amazon_associates`, `impact`, `awin`, `cj`, `shareasale`, `rakuten`, `skimlinks`, `sovrn`, `mavely`, `levanta`, `partnerstack`, `howl` and `direct_referral`.
+Classified with a versioned rule table (`networkRuleVersion: 2026-12-29.1`): `shopmy`, `ltk`, `amazon_associates`, `impact`, `awin`, `cj`, `shareasale`, `rakuten`, `skimlinks`, `sovrn`, `mavely`, `levanta`, `partnerstack`, `partnerize`, `howl` and `direct_referral`.
 
 ## Pricing (pay per event)
 | Event | Free plan | Bronze | Silver | Gold+ |

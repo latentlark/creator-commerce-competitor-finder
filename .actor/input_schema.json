@@ -108,8 +108,12 @@
     "datasetId": {
       "title": "Creator Commerce dataset ID",
       "type": "string",
-      "description": "Optional Apify dataset ID from an earlier Brand discovery run. Its creator profileUrl, socialLinks and bioLinks are loaded as seeds.",
-      "editor": "textfield"
+      "editor": "resourcePicker",
+      "resourceType": "dataset",
+      "resourcePermissions": [
+        "READ"
+      ],
+      "description": "Optional Apify dataset ID from an earlier Brand discovery run (or {{resource.defaultDatasetId}} in an integration). Its creator profileUrl, socialLinks and bioLinks are loaded as seeds."
     },
     "sources": {
       "title": "Sources to scan",

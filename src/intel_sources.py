@@ -39,7 +39,7 @@ BLOCK_MARKERS = (
 # Hosts we never treat as creator-owned blogs or profile sources.
 EXCLUDED_PROFILE_HOSTS = (
     'amazon.com', 'amazon.co.uk', 'amazon.ca', 'amazon.de', 'amazon.fr', 'amazon.it', 'amazon.es',
-    'walmart.com', 'target.com', 'tiktok.com', 'instagram.com', 'facebook.com', 'fb.com',
+    'walmart.com', 'target.com', 'tiktok.com', 'instagram.com', 'lemon8-app.com', 'facebook.com', 'fb.com',
     'twitter.com', 'x.com', 'pinterest.com', 'linkedin.com', 'reddit.com', 'threads.net',
     'snapchat.com', 'discord.gg', 'discord.com', 't.me', 'telegram.me', 'spotify.com',
     'apple.com', 'podcasts.apple.com', 'music.apple.com', 'google.com', 'goo.gl', 'bit.ly',
@@ -102,6 +102,9 @@ def parse_profile_url(raw_url: str) -> dict[str, str] | None:
             handle = segs[1]
         elif len(segs) == 1 and segs[0].lower() not in ('explore', 'home', 'shop', 'login', 'about', 'terms', 'privacy', 'search'):
             handle = segs[0]
+        if not handle:
+            return None
+        handle = handle.replace('%40', '@').lstrip('@')
         if not handle:
             return None
         return {'platform': 'ltk', 'handle': handle, 'url': f'https://www.shopltk.com/explore/{quote(handle, safe="")}',
@@ -193,7 +196,8 @@ def _split_brand_retailer(merchant_name: str | None, title: str | None, dest_dom
     m = normalize_brand_label(merchant_name)
     brand, retailer = None, None
     if m:
-        if m.lower() in MULTI_BRAND_RETAILERS:
+        m_base = re.sub(r'\s*(?:\((?:us|uk|ca|au|eu|global)\)|\b(?:us|uk|canada|australia)\b)\s*$', '', m, flags=re.IGNORECASE).strip()
+        if m.lower() in MULTI_BRAND_RETAILERS or m_base.lower() in MULTI_BRAND_RETAILERS:
             retailer = m
         else:
             brand = m
