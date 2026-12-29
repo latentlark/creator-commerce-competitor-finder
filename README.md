@@ -27,16 +27,16 @@ The input form is already filled with this example. Leave it as it is and click 
 
 This is the same input as the Store example and the form prefill. It returns the top 3 ShopMy creators and the top 3 LTK creators for `Glossier`, with 1 brand product link each, for about $0.05 on the Free plan ($0.01 start + 6 creators + 6 product links).
 
-**Sample output** (one row per creator, from a prefilled test run on 23 Dec 2026; creators and numbers change as people post):
+**Sample output** (one row per creator, from the prefilled test run on 29 Dec 2026; creators and numbers change as people post):
 
 | Platform | Creator | Handle | Brand products linked | ShopMy monthly clicks | Latest LTK brand post | Example brand product linked | Public socials |
 |---|---|---|---|---|---|---|---|
-| ShopMy | Kelly Stumpe | [kstumpe](https://shopmy.us/kstumpe) | 1 | 13,597 | n/a | Glossier You Eau de Parfum | Instagram, TikTok, YouTube |
-| ShopMy | Evie Cavalier | [eviecavalier](https://shopmy.us/eviecavalier) | 1 | 882 | n/a | You Rêve Eau De Parfum | Instagram, TikTok |
-| ShopMy | Christina Ford | [christina_ford_5983](https://shopmy.us/christina_ford_5983) | 1 | 691 | n/a | Glossier You Eau de Parfum | Instagram, Facebook |
-| LTK | Christina Chapman | [Everyday_Tina](https://www.shopltk.com/explore/Everyday_Tina) | 13 | n/a | 2026-12-21 | Glossier Crème de You Dry-Touch Body Butter | Instagram |
-| LTK | Karina Reske | [karinastylediaries](https://www.shopltk.com/explore/karinastylediaries) | 10 | n/a | 2026-12-02 | Glossier Lip Line Enhancing Lip Liner Pencil | Instagram, website |
-| LTK | Whitney Rife | [whitneynrife](https://www.shopltk.com/explore/whitneynrife) | 9 | n/a | 2026-12-18 | Glossier You | Instagram |
+| ShopMy | Kelly Stumpe | [kstumpe](https://shopmy.us/kstumpe) | 1 | 767 | n/a | Glossier You Eau de Parfum | Instagram, TikTok, YouTube |
+| ShopMy | derek deng | [derekdeng](https://shopmy.us/derekdeng) | 3 | 678 | n/a | Glossier You Eau de Parfum | Instagram, Substack, TikTok |
+| ShopMy | Dawna Lee | [dawnascorner](https://shopmy.us/dawnascorner) | 1 | 616 | n/a | Glossier You Eau de Parfum | Instagram, YouTube, Pinterest, Facebook, TikTok, website |
+| LTK | Christina Chapman | [Everyday_Tina](https://www.shopltk.com/explore/Everyday_Tina) | 13 | n/a | 2026-12-26 | Glossier Crème de You Dry-Touch Body Butter | Instagram |
+| LTK | Whitney Rife | [whitneynrife](https://www.shopltk.com/explore/whitneynrife) | 11 | n/a | 2026-12-18 | Glossier You | Instagram |
+| LTK | Karina Reske | [karinastylediaries](https://www.shopltk.com/explore/karinastylediaries) | 9 | n/a | 2026-12-02 | Glossier Lip Line Enhancing Lip Liner Pencil | Instagram, website |
 
 ShopMy does not show followers or post dates publicly, and LTK does not show clicks, so those cells are empty (`null` in the dataset). Download the full rows as JSON, CSV or Excel from the **Output** tab.
 
