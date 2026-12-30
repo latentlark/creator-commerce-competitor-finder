@@ -209,8 +209,11 @@ def _compute_changes(prev: dict[str, Any] | None, cur_brands: list[str], cur_net
             'addedBrands': cur_brands,
             'removedBrands': [],
             'addedNetworks': cur_networks,
+            'removedNetworks': [],
             'addedLinks': cur_links[:50],
             'removedLinks': [],
+            'addedLinkCount': len(cur_links),
+            'removedLinkCount': 0,
         }, True
     pb = set(prev.get('brands') or [])
     pn = set(prev.get('networks') or [])
@@ -219,16 +222,20 @@ def _compute_changes(prev: dict[str, Any] | None, cur_brands: list[str], cur_net
     added_b = sorted(cb - pb)
     removed_b = sorted(pb - cb)
     added_n = sorted(cn - pn)
-    added_l = sorted(cl - pl)[:50]
-    removed_l = sorted(pl - cl)[:50]
-    changed = bool(added_b or removed_b or added_n or added_l or removed_l)
+    removed_n = sorted(pn - cn)
+    added_l_all = sorted(cl - pl)
+    removed_l_all = sorted(pl - cl)
+    changed = bool(added_b or removed_b or added_n or removed_n or added_l_all or removed_l_all)
     return {
         'isFirstRun': False,
         'addedBrands': added_b,
         'removedBrands': removed_b,
         'addedNetworks': added_n,
-        'addedLinks': added_l,
-        'removedLinks': removed_l,
+        'removedNetworks': removed_n,
+        'addedLinks': added_l_all[:50],
+        'removedLinks': removed_l_all[:50],
+        'addedLinkCount': len(added_l_all),
+        'removedLinkCount': len(removed_l_all),
     }, changed
 
 
@@ -311,6 +318,9 @@ async def run_creator_affiliate_intel(
     stopped_reason: str | None = None
     absorbed_keys: set[str] = set()
     push_lock = asyncio.Lock()
+    partial_reasons: set[str] = set()
+    pending_state: dict[str, Any] = {}
+    push_failed = False
 
     async def fetch_one(c: httpx.AsyncClient, p: dict[str, Any]) -> dict[str, Any]:
         plat = p['platform']
@@ -503,16 +513,33 @@ async def run_creator_affiliate_intel(
         link_urls = sorted({canonical_link_for_diff(lk['url']) for lk in dedup_links})
 
         primary_key = next(iter(profiles_by_key.keys()))
-        changes, has_changes = _compute_changes(prev_state.get(primary_key), brands_list, networks_list, link_urls)
-        new_state[primary_key] = {
+        prev_entry = prev_state.get(primary_key)
+        if isinstance(prev_entry, dict) and (prev_entry.get('linksTruncated') or (
+                'linksComplete' not in prev_entry and len(prev_entry.get('links') or []) >= MAX_LINKS_STORED)):
+            # Legacy state written by 0.1.12 or earlier kept at most 100 links.
+            stored = set(prev_entry.get('links') or [])
+            if not (stored - set(link_urls)):
+                # Every stored link is still present: nothing can have been removed, and links beyond the
+                # old cap must not be reported as new.
+                prev_entry = {**prev_entry, 'links': link_urls}
+        changes, has_changes = _compute_changes(prev_entry, brands_list, networks_list, link_urls)
+        snapshot = {
             'brands': brands_list,
             'networks': networks_list,
-            'links': link_urls[:MAX_LINKS_STORED],
+            'links': link_urls,  # full set: no cap, so unchanged links are never reported as new
+            'linksComplete': True,
             'updatedAt': scraped,
         }
+        incomplete = bool(primary_failure) or bool(truncated)
+        if incomplete:
+            partial_reasons.add('source error or truncated source data')
+        elif not only_changes:
+            new_state[primary_key] = snapshot
 
         if only_changes and not has_changes:
             unchanged_skipped += 1
+            if not incomplete:
+                pending_state[primary_key] = snapshot
             return
 
         if primary_failure:
@@ -560,19 +587,38 @@ async def run_creator_affiliate_intel(
         }
 
         async with push_lock:
+            nonlocal push_failed
+            if push_failed:
+                return
             if should_charge:
                 allowed = cm.calculate_max_event_charge_count_within_limit(EV_FOOTPRINT)
                 if allowed is not None and not math.isinf(allowed) and int(allowed) <= 0:
                     limit_hit = True
+                    partial_reasons.add('charge limit reached')
                     return
                 row['charged'] = True
-                res_p = await Actor.push_data(row, charged_event_name=EV_FOOTPRINT)
+                try:
+                    res_p = await Actor.push_data(row, charged_event_name=EV_FOOTPRINT)
+                except Exception as ex:
+                    push_failed = True
+                    partial_reasons.add('dataset push failed')
+                    Actor.log.warning(f'Dataset push failed: {failsafe.redact(ex)[:200]}')
+                    return
                 charged_count += 1
                 if getattr(res_p, 'event_charge_limit_reached', False):
                     limit_hit = True
+                    partial_reasons.add('charge limit reached')
             else:
-                await Actor.push_data(row)
+                try:
+                    await Actor.push_data(row)
+                except Exception as ex:
+                    push_failed = True
+                    partial_reasons.add('dataset push failed')
+                    Actor.log.warning(f'Dataset push failed: {failsafe.redact(ex)[:200]}')
+                    return
                 free_creator_rows += 1
+            if only_changes and not incomplete:
+                pending_state[primary_key] = snapshot
 
     creator_sem = asyncio.Semaphore(6)
 
@@ -593,11 +639,34 @@ async def run_creator_affiliate_intel(
             batch = seed_groups[i:i + batch_size]
             await asyncio.gather(*(bounded_creator(client, g) for g in batch))
 
+    if limit_hit:
+        partial_reasons.add('charge limit reached')
+    if stopped_reason:
+        partial_reasons.add(stopped_reason)
+    state_committed = None
     if only_changes and store is not None:
-        try:
-            await store.set_value(monitor_key, new_state)
-        except Exception as ex:
-            Actor.log.warning(f'Could not save intel monitor state: {failsafe.redact(ex)[:200]}')
+        if partial_reasons or push_failed:
+            state_committed = False
+        else:
+            new_state.update(pending_state)
+            try:
+                await store.set_value(monitor_key, new_state)
+                state_committed = True
+            except Exception as ex:
+                state_committed = False
+                partial_reasons.add('monitor state could not be saved')
+                Actor.log.warning(f'Could not save intel monitor state: {failsafe.redact(ex)[:200]}')
+    if state_committed is False:
+        why = ', '.join(sorted(partial_reasons)) or 'incomplete run'
+        await Actor.push_data({
+            'rowType': 'status', 'mode': 'creator_affiliate_intel', 'status': 'monitor_state_not_updated',
+            'charged': False,
+            'note': (f'This monitoring run was incomplete ({why}). The previous monitor state for monitorKey '
+                     f'"{monitor_key}" was kept unchanged, so changes not delivered in this run are reported '
+                     'on the next complete run. Nothing was charged for this row.'),
+            'scrapedAt': scraped,
+        })
+        status_rows += 1
 
     if charged_count == 0 and free_creator_rows == 0 and status_rows == 0:
         if only_changes and unchanged_skipped > 0:
