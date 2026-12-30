@@ -55,6 +55,7 @@ class Output:
         self.pushed = {p: 0 for p in PLATFORMS}
         self.products = 0
         self.limit_hit = False
+        self.push_failed = False
 
     def skip(self, row: dict[str, Any]) -> bool:
         key = f"{row['platform']}:{row['brandKey']}:{row['creatorId']}"
@@ -87,10 +88,18 @@ class Output:
                     r['products'] = r['products'][:left]
                     left -= len(r['products'])
                 n_prod, self.limit_hit = sum(len(r['products']) for r in rows), True
+        keys = [f"{r['platform']}:{r.get('brandKey', '')}:{r['creatorId']}" for r in rows]
+        stamps = [r['scrapedAt'] for r in rows]
         for r in rows:
-            self.new_state[f"{r['platform']}:{r.pop('brandKey', '')}:{r['creatorId']}"] = r['scrapedAt']
+            r.pop('brandKey', None)
             r['productsReturned'] = len(r['products'])
-        res_c = await Actor.push_data(rows, charged_event_name=EV_CREATOR)
+        try:
+            res_c = await Actor.push_data(rows, charged_event_name=EV_CREATOR)
+        except Exception:
+            self.push_failed = True
+            raise
+        for k, t in zip(keys, stamps):
+            self.new_state[k] = t
         if getattr(res_c, 'event_charge_limit_reached', False):
             self.limit_hit = True
         if n_prod:
@@ -213,14 +222,37 @@ async def main() -> None:
                         Actor.log.warning(f'{plat} {b["input"]}: {err}')
                     summary.append(info)
 
+        monitor_partial: list[str] = []
+        if out.push_failed:
+            monitor_partial.append('dataset push failed')
+        if out.limit_hit:
+            monitor_partial.append('charge limit reached')
+        if stopped_reason:
+            monitor_partial.append(stopped_reason)
+        if any(s.get('error') or s.get('partialError') for s in summary):
+            monitor_partial.append('source error')
+        state_committed = None
         if only_new and store is not None:
-            merged = {**out.seen, **out.new_state}
-            if len(merged) > 200_000:
-                merged = dict(sorted(merged.items(), key=lambda kv: kv[1] or '', reverse=True)[:200_000])
-            try:
-                await store.set_value(skey, merged)
-            except Exception as ex:
-                Actor.log.warning(f'Could not save monitor state: {failsafe.redact(ex)[:200]}')
+            if monitor_partial:
+                state_committed = False
+            else:
+                merged = {**out.seen, **out.new_state}
+                if len(merged) > 200_000:
+                    merged = dict(sorted(merged.items(), key=lambda kv: kv[1] or '', reverse=True)[:200_000])
+                try:
+                    await store.set_value(skey, merged)
+                    state_committed = True
+                except Exception as ex:
+                    state_committed = False
+                    monitor_partial.append('monitor state could not be saved')
+                    Actor.log.warning(f'Could not save monitor state: {failsafe.redact(ex)[:200]}')
+        if state_committed is False:
+            await Actor.push_data({'rowType': 'status', 'status': 'monitor_state_not_updated', 'charged': False,
+                                   'note': (f'This monitoring run was incomplete ({", ".join(monitor_partial)}). '
+                                            f'The previous monitor state for monitorKey "{skey}" was kept unchanged, '
+                                            'so creators not delivered in this run are reported on the next complete run. '
+                                            'Nothing was charged for this row.'),
+                                   'scrapedAt': scraped})
         total = sum(out.pushed.values())
         await Actor.set_value('SUMMARY', {'totalCreators': total, 'productLinks': out.products,
                                           **{f'{k}Creators': v for k, v in out.pushed.items()},
